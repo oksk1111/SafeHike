@@ -207,12 +207,16 @@
     <div class="appbar"><button class="back" onclick="go('s-home')">←</button><h1>설정</h1></div>
     <div class="content">
       <div class="card">
-        <h4 class="sec" style="margin-top:0;">🔑 공공데이터포털 연동</h4>
-        <input type="password" id="apikey" placeholder="공공데이터포털 일반 인증키 (Decoding)">
-        <button class="btn btn-ghost btn-sm" style="margin-top:8px;" onclick="saveKey()">키 적용 후 실데이터 연동</button>
+        <h4 class="sec" style="margin-top:0;">🔑 공공데이터포털 연동 (API별 인증키)</h4>
+        <div class="note" style="margin:0 0 6px;">공공데이터포털은 API(활용신청)별로 인증키 권한이 부여됩니다. 각 칸에 해당 API 키를 입력하세요.</div>
+        <label style="font-size:12px;font-weight:700;">산악기상정보 (국립산림과학원)</label>
+        <input type="password" id="apikey-weather" value="e4cc54e05445ece6f2f90be6f7b0097677108677188a268de31ec9aec49f4d44" style="margin:4px 0 10px;">
+        <label style="font-size:12px;font-weight:700;">출몰시각정보 — 일출·일몰 (천문연구원)</label>
+        <input type="password" id="apikey-sun" placeholder="미발급 시 비워두세요 (내장 데이터 사용)" style="margin:4px 0 0;">
+        <button class="btn btn-ghost btn-sm" style="margin-top:10px;" onclick="saveKey()">키 적용 후 실데이터 연동</button>
         <div class="toggleline"><span>산악기상정보 (산림청)</span><span class="pill warn" id="p-weather">내장 데이터</span></div>
         <div class="toggleline" style="border:none;"><span>일출·일몰 (천문연구원)</span><span class="pill warn" id="p-sun">내장 데이터</span></div>
-        <div class="note">인증키가 없거나 브라우저 보안정책(CORS)으로 호출이 차단되면 내장 샘플 데이터로 자동 전환됩니다. 키 발급: data.go.kr → 「산악기상정보」·「출몰시각정보」 활용신청</div>
+        <div class="note" id="apinote">키가 없거나 호출 실패(승인 대기·키 동기화 중·CORS) 시 내장 샘플 데이터로 자동 전환됩니다. ※ 신규 발급 키는 게이트웨이 반영까지 최대 1시간 걸릴 수 있습니다.</div>
       </div>
       <div class="card">
         <h4 class="sec" style="margin-top:0;">🧍 사용자 체력 수준</h4>
@@ -307,7 +311,8 @@ const FALLBACK = {
 };
 
 const state={course:null, departOffsetH:0, risk:null, weather:null, sun:null,
-             hike:null, key:'', briefTimer:null};
+             hike:null, keys:{weather:'e4cc54e05445ece6f2f90be6f7b0097677108677188a268de31ec9aec49f4d44', sun:''},
+             apiErr:{weather:'', sun:''}, briefTimer:null};
 const profile={fitness:'mid'};
 
 /* ═══════════ 화면 전환 ═══════════ */
@@ -348,27 +353,36 @@ function setSrcChips(){
   document.getElementById('p-weather').className='pill '+(w.src==='live'?'ok':'warn');
   document.getElementById('p-sun').textContent=s.src==='live'?'실시간 연동':'내장 데이터';
   document.getElementById('p-sun').className='pill '+(s.src==='live'?'ok':'warn');
+  const errs=[];
+  if(state.apiErr.weather&&state.apiErr.weather!=='키 미입력') errs.push('산악기상: '+state.apiErr.weather);
+  if(state.apiErr.sun&&state.apiErr.sun!=='키 미입력') errs.push('일출일몰: '+state.apiErr.sun);
+  if(errs.length) document.getElementById('apinote').innerHTML='⚠️ '+errs.join(' · ')+'<br>실패 시 내장 샘플 데이터로 자동 전환됩니다. ※ 신규 발급 키는 게이트웨이 반영까지 최대 1시간 걸릴 수 있습니다.';
 }
 
 async function fetchSun(){
-  if(!state.key) return {...FALLBACK.sun};
+  if(!state.keys.sun){state.apiErr.sun='키 미입력';return {...FALLBACK.sun};}
   try{
     const d=new Date();
     const ymd=d.getFullYear()+String(d.getMonth()+1).padStart(2,'0')+String(d.getDate()).padStart(2,'0');
-    const url=`https://apis.data.go.kr/B090041/openapi/service/RiseSetInfoService/getAreaRiseSetInfo?location=${encodeURIComponent('서울')}&locdate=${ymd}&serviceKey=${encodeURIComponent(state.key)}`;
-    const r=await fetch(url); const xml=await r.text();
+    const url=`https://apis.data.go.kr/B090041/openapi/service/RiseSetInfoService/getAreaRiseSetInfo?location=${encodeURIComponent('서울')}&locdate=${ymd}&serviceKey=${encodeURIComponent(state.keys.sun)}`;
+    const r=await fetch(url);
+    if(!r.ok){state.apiErr.sun='HTTP '+r.status+(r.status===403?' (승인 대기/키 동기화 중일 수 있음)':'');return {...FALLBACK.sun};}
+    const xml=await r.text();
     const get=t=>{const m=xml.match(new RegExp('<'+t+'>\\s*(\\d{4})\\s*</'+t+'>'));return m?m[1].slice(0,2)+':'+m[1].slice(2):null;};
     const sr=get('sunrise'), ss=get('sunset');
-    if(sr&&ss) return {sunrise:sr,sunset:ss,src:'live'};
-  }catch(e){console.warn('sun api fail',e);}
+    if(sr&&ss){state.apiErr.sun='';return {sunrise:sr,sunset:ss,src:'live'};}
+    state.apiErr.sun='응답 파싱 실패';
+  }catch(e){console.warn('sun api fail',e);state.apiErr.sun='네트워크/CORS 차단';}
   return {...FALLBACK.sun};
 }
 
 async function fetchWeather(keyword){
-  if(!state.key) return {...FALLBACK.weather};
+  if(!state.keys.weather){state.apiErr.weather='키 미입력';return {...FALLBACK.weather};}
   try{
-    const url=`https://apis.data.go.kr/1400377/mtweather/mountListSearch?pageNo=1&numOfRows=300&_type=json&serviceKey=${encodeURIComponent(state.key)}`;
-    const r=await fetch(url); const j=await r.json();
+    const url=`https://apis.data.go.kr/1400377/mtweather/mountListSearch?pageNo=1&numOfRows=300&_type=json&serviceKey=${encodeURIComponent(state.keys.weather)}`;
+    const r=await fetch(url);
+    if(!r.ok){state.apiErr.weather='HTTP '+r.status+(r.status===403?' (승인 대기/키 동기화 중일 수 있음)':'');return {...FALLBACK.weather};}
+    const j=await r.json();
     let items=j?.response?.body?.items?.item||[];
     if(!Array.isArray(items)) items=[items];
     const it=items.find(x=>String(x.obsname||'').includes(keyword))||items[0];
@@ -378,15 +392,18 @@ async function fetchWeather(keyword){
       const wind=num(it.ws2m)??num(it.ws10m)??FALLBACK.weather.wind;
       const hum=num(it.hm2m)??FALLBACK.weather.hum;
       const rain=num(it.rn)??0;
+      state.apiErr.weather='';
       return {temp,wind,hum,rain,rainProb:rain>0?80:20,src:'live'};
     }
-  }catch(e){console.warn('weather api fail',e);}
+    state.apiErr.weather='관측소 검색 실패';
+  }catch(e){console.warn('weather api fail',e);state.apiErr.weather='네트워크/CORS 차단';}
   return {...FALLBACK.weather};
 }
 
 function saveKey(){
-  state.key=document.getElementById('apikey').value.trim();
-  alert(state.key?'인증키가 적용되었습니다. 코스를 선택하면 실데이터로 분석합니다.':'키가 비어 있어 내장 데이터로 동작합니다.');
+  state.keys.weather=document.getElementById('apikey-weather').value.trim();
+  state.keys.sun=document.getElementById('apikey-sun').value.trim();
+  alert('인증키가 적용되었습니다. 코스를 선택하면 API 호출을 시도하고, 실패 시 내장 데이터로 전환됩니다.');
 }
 
 /* ═══════════ 위험도 예측 모델 (XGBoost 추론 결과를 모사한 규칙 모델) ═══════════ */

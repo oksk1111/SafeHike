@@ -1,0 +1,19 @@
+{
+  "name": "safehike",
+  "version": "1.0.0",
+  "description": "SafeHike - AI 등산 조난 위험 예측 및 안심 동행 서비스",
+  "main": "index.html",
+  "scripts": {
+    "start": "npx serve .",
+    "dev": "npx serve ."
+  },
+  "keywords": [
+    "safehike",
+    "hiking",
+    "safety",
+    "ai",
+    "prediction"
+  ],
+  "author": "",
+  "license": "MIT"
+}

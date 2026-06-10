@@ -1,0 +1,661 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SafeHike — AI 등산 조난 위험 예측·안심 동행</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<style>
+  :root{
+    --green:#2e7d32; --green-dark:#1b5e20; --green-bg:#e8f5e9;
+    --amber:#f9a825; --red:#d32f2f; --ink:#1a2b1d; --sub:#5c6e60;
+    --card:#ffffff; --line:#e3e9e4; --bg:#f2f6f2;
+  }
+  *{margin:0;padding:0;box-sizing:border-box;font-family:'Apple SD Gothic Neo','Malgun Gothic',sans-serif;}
+  body{background:#dde5dd;display:flex;justify-content:center;align-items:flex-start;gap:24px;padding:24px;min-height:100vh;}
+  .phone{width:390px;height:780px;background:var(--bg);border-radius:36px;border:10px solid #222;
+    overflow:hidden;position:relative;box-shadow:0 18px 50px rgba(0,0,0,.35);flex-shrink:0;}
+  .phone .label{position:absolute;top:-44px;left:0;right:0;text-align:center;font-size:13px;color:#384a3c;font-weight:700;}
+  .screen{position:absolute;inset:0;display:none;flex-direction:column;overflow-y:auto;}
+  .screen.active{display:flex;}
+  .appbar{padding:18px 18px 12px;display:flex;align-items:center;gap:10px;background:var(--bg);position:sticky;top:0;z-index:500;}
+  .appbar h1{font-size:19px;color:var(--ink);}
+  .appbar .back{border:none;background:#fff;border-radius:10px;width:34px;height:34px;font-size:16px;cursor:pointer;box-shadow:0 1px 3px rgba(0,0,0,.08);}
+  .appbar .spacer{flex:1;}
+  .chip{font-size:11px;padding:4px 9px;border-radius:99px;background:#fff;border:1px solid var(--line);color:var(--sub);white-space:nowrap;}
+  .chip.live{border-color:var(--green);color:var(--green);font-weight:700;}
+  .chip.fallback{border-color:var(--amber);color:#9a6c00;font-weight:700;}
+  .content{padding:0 16px 90px;}
+  .card{background:var(--card);border-radius:18px;padding:16px;margin-bottom:12px;box-shadow:0 1px 4px rgba(0,0,0,.05);}
+  .course{cursor:pointer;transition:transform .1s;border:2px solid transparent;}
+  .course:hover{transform:translateY(-2px);border-color:var(--green);}
+  .course h3{font-size:16px;color:var(--ink);margin-bottom:4px;}
+  .course .meta{font-size:12px;color:var(--sub);display:flex;gap:10px;flex-wrap:wrap;}
+  .badge{font-size:11px;font-weight:700;padding:3px 8px;border-radius:8px;}
+  .b-easy{background:#e8f5e9;color:var(--green);}
+  .b-mid{background:#fff8e1;color:#9a6c00;}
+  .b-hard{background:#ffebee;color:var(--red);}
+  .btn{display:block;width:100%;border:none;border-radius:14px;padding:15px;font-size:15px;font-weight:700;cursor:pointer;margin-top:10px;}
+  .btn-primary{background:var(--green);color:#fff;}
+  .btn-ghost{background:#fff;color:var(--green);border:1.5px solid var(--green);}
+  .btn-danger{background:var(--red);color:#fff;}
+  .btn-sm{padding:9px 12px;font-size:12px;width:auto;display:inline-block;border-radius:10px;}
+  /* gauge */
+  .gaugewrap{text-align:center;padding:8px 0 0;}
+  .gauge-score{font-size:44px;font-weight:800;}
+  .gauge-grade{font-size:15px;font-weight:800;margin-top:2px;}
+  .factor{margin:9px 0;}
+  .factor .frow{display:flex;justify-content:space-between;font-size:12px;color:var(--ink);margin-bottom:4px;}
+  .factor .bar{height:8px;border-radius:6px;background:#edf1ed;overflow:hidden;}
+  .factor .fill{height:100%;border-radius:6px;transition:width .8s;}
+  .brief{background:var(--green-bg);border-radius:14px;padding:14px;font-size:13.5px;line-height:1.65;color:#234227;min-height:90px;}
+  .brief b{color:var(--green-dark);}
+  .srcline{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0 2px;}
+  h4.sec{font-size:13px;color:var(--sub);margin:14px 2px 8px;font-weight:700;}
+  select,input[type=text],input[type=password],input[type=tel]{width:100%;padding:11px;border:1.5px solid var(--line);border-radius:12px;font-size:13px;background:#fff;}
+  .row2{display:flex;gap:8px;}
+  .row2>*{flex:1;}
+  /* hike */
+  #map{height:330px;border-radius:0 0 18px 18px;}
+  .hikestats{display:flex;gap:8px;margin:10px 0;}
+  .stat{flex:1;background:#fff;border-radius:14px;padding:10px;text-align:center;box-shadow:0 1px 3px rgba(0,0,0,.05);}
+  .stat .v{font-size:16px;font-weight:800;color:var(--ink);}
+  .stat .k{font-size:10.5px;color:var(--sub);margin-top:2px;}
+  .alertbox{position:absolute;inset:0;background:rgba(20,30,22,.72);z-index:900;display:none;align-items:center;justify-content:center;padding:24px;}
+  .alertbox.show{display:flex;}
+  .alertcard{background:#fff;border-radius:22px;padding:24px;text-align:center;width:100%;}
+  .alertcard .icon{font-size:42px;}
+  .alertcard h2{font-size:18px;margin:8px 0 6px;color:var(--ink);}
+  .alertcard p{font-size:13px;color:var(--sub);line-height:1.6;}
+  .count{font-size:34px;font-weight:800;color:var(--red);margin:10px 0;}
+  /* guardian phone */
+  .gphone{background:linear-gradient(160deg,#1c2733,#0e141b);}
+  .gphone .gclock{text-align:center;color:#fff;padding-top:60px;}
+  .gphone .gclock .t{font-size:52px;font-weight:300;}
+  .gphone .gclock .d{font-size:14px;opacity:.8;margin-top:4px;}
+  .noti{background:rgba(255,255,255,.96);margin:26px 14px 0;border-radius:18px;padding:14px;display:none;animation:drop .5s;}
+  .noti.show{display:block;}
+  @keyframes drop{from{transform:translateY(-40px);opacity:0}to{transform:translateY(0);opacity:1}}
+  .noti .nh{display:flex;gap:8px;align-items:center;font-size:12px;color:var(--sub);margin-bottom:6px;}
+  .noti .nh .appicon{width:22px;height:22px;border-radius:6px;background:var(--green);color:#fff;display:flex;align-items:center;justify-content:center;font-size:13px;}
+  .noti .nb{font-size:13.5px;color:var(--ink);line-height:1.6;}
+  #gmap{height:170px;border-radius:12px;margin-top:10px;}
+  .gwait{color:#8fa3b3;text-align:center;font-size:13px;margin-top:40px;line-height:1.8;}
+  /* nav */
+  .nav{position:absolute;bottom:0;left:0;right:0;background:#fff;border-top:1px solid var(--line);display:flex;z-index:600;}
+  .nav button{flex:1;border:none;background:none;padding:11px 0 14px;font-size:11px;color:var(--sub);cursor:pointer;}
+  .nav button.on{color:var(--green);font-weight:700;}
+  .nav button .ico{display:block;font-size:19px;margin-bottom:2px;}
+  .note{font-size:11px;color:var(--sub);line-height:1.6;margin-top:8px;}
+  .toggleline{display:flex;justify-content:space-between;align-items:center;font-size:13px;padding:10px 2px;border-bottom:1px solid var(--line);}
+  .pill{font-size:11px;font-weight:700;padding:3px 10px;border-radius:99px;}
+  .pill.ok{background:var(--green-bg);color:var(--green);}
+  .pill.warn{background:#fff3e0;color:#b26a00;}
+  .typing::after{content:'▍';animation:blink 1s infinite;}
+  @keyframes blink{50%{opacity:0}}
+</style>
+</head>
+<body>
+
+<!-- ──────────── 등산객 휴대폰 ──────────── -->
+<div class="phone" id="phoneA">
+  <div class="label">📱 등산객 (시연용 1번 기기)</div>
+
+  <!-- 홈: 코스 선택 -->
+  <div class="screen active" id="s-home">
+    <div class="appbar">
+      <h1>⛰️ SafeHike</h1><div class="spacer"></div>
+      <span class="chip" id="todaychip"></span>
+    </div>
+    <div class="content">
+      <div class="card" style="background:linear-gradient(120deg,var(--green),var(--green-dark));color:#fff;">
+        <div style="font-size:13px;opacity:.9;">AI 기반 조난 위험 예측 · 안심 동행</div>
+        <div style="font-size:17px;font-weight:800;margin-top:4px;">오늘, 이 코스 출발해도 될까요?</div>
+        <div style="font-size:11.5px;opacity:.85;margin-top:8px;">산림청·등산트레킹지원센터 GPX × 소방청 사고데이터 × 산악기상</div>
+      </div>
+      <h4 class="sec">코스 선택 (공공데이터 등산로)</h4>
+      <div id="courselist"></div>
+      <div class="note">※ 코스 경로는 한국등산·트레킹지원센터 「전국 주요 봉우리 등산로(GPX)」, 사고 다발 구간은 소방청 「전국 산악사고 구조 현황」 데이터 구조 기반 (프로토타입 내장 샘플)</div>
+    </div>
+    <div class="nav">
+      <button class="on" onclick="go('s-home',this)"><span class="ico">🏠</span>홈</button>
+      <button onclick="go('s-settings',this)"><span class="ico">⚙️</span>설정</button>
+    </div>
+  </div>
+
+  <!-- 위험도 분석 -->
+  <div class="screen" id="s-analysis">
+    <div class="appbar">
+      <button class="back" onclick="go('s-home')">←</button>
+      <h1 id="a-title">위험도 분석</h1>
+    </div>
+    <div class="content">
+      <div class="srcline">
+        <span class="chip" id="src-weather">산악기상 …</span>
+        <span class="chip" id="src-sun">일출일몰 …</span>
+        <span class="chip fallback">사고이력 내장</span>
+      </div>
+      <div class="card">
+        <div class="gaugewrap">
+          <svg width="190" height="110" viewBox="0 0 190 110">
+            <path d="M15 100 A 80 80 0 0 1 175 100" fill="none" stroke="#edf1ed" stroke-width="14" stroke-linecap="round"/>
+            <path id="garc" d="M15 100 A 80 80 0 0 1 175 100" fill="none" stroke="#2e7d32" stroke-width="14"
+                  stroke-linecap="round" stroke-dasharray="251" stroke-dashoffset="251" style="transition:stroke-dashoffset 1s,stroke .5s"/>
+          </svg>
+          <div class="gauge-score" id="gscore">–</div>
+          <div class="gauge-grade" id="ggrade"></div>
+          <div style="font-size:11px;color:var(--sub);margin-top:4px;" id="gmeta"></div>
+        </div>
+      </div>
+      <div class="card">
+        <h4 class="sec" style="margin-top:0;">위험 요인 분해 (AI 모델 기여도)</h4>
+        <div id="factors"></div>
+      </div>
+      <div class="card">
+        <h4 class="sec" style="margin-top:0;">🤖 AI 안전 브리핑</h4>
+        <div class="brief" id="brief"></div>
+      </div>
+      <div class="card">
+        <h4 class="sec" style="margin-top:0;">출발 시각 시나리오</h4>
+        <div class="row2">
+          <button class="btn btn-ghost btn-sm" onclick="setDepart(0)">지금 출발</button>
+          <button class="btn btn-ghost btn-sm" onclick="setDepart(3)">3시간 뒤</button>
+          <button class="btn btn-ghost btn-sm" onclick="setDepart(-99)">내일 06시</button>
+        </div>
+        <div class="note">출발 시각을 바꾸면 일몰 여유·기상 조건이 반영되어 위험도가 다시 계산됩니다. → "행동 유도형 UX" 시연 포인트</div>
+      </div>
+      <button class="btn btn-primary" onclick="startHike()">🥾 안심 동행 모드로 산행 시작</button>
+    </div>
+  </div>
+
+  <!-- 산행 모드 -->
+  <div class="screen" id="s-hike">
+    <div class="appbar">
+      <button class="back" onclick="stopHike();go('s-analysis')">←</button>
+      <h1 id="h-title">안심 동행 중</h1><div class="spacer"></div>
+      <span class="chip live">● GPS 추적</span>
+    </div>
+    <div id="map"></div>
+    <div class="content" style="padding-top:0;">
+      <div class="hikestats">
+        <div class="stat"><div class="v" id="st-prog">0%</div><div class="k">진행률</div></div>
+        <div class="stat"><div class="v" id="st-dev">0 m</div><div class="k">경로 이탈</div></div>
+        <div class="stat"><div class="v" id="st-eta">–</div><div class="k">예상 하산</div></div>
+      </div>
+      <div class="card" style="padding:12px;">
+        <div style="font-size:12.5px;color:var(--sub);" id="h-msg">기준 경로(공공데이터 GPX)와 실시간 GPS를 비교 중입니다.</div>
+      </div>
+      <button class="btn btn-danger" id="devbtn" onclick="simulateDeviation()">⚠️ 경로 이탈 시뮬레이션 (시연용)</button>
+      <button class="btn btn-ghost" onclick="returnToRoute()" id="retbtn" style="display:none;">↩️ 정규 경로 복귀</button>
+      <div class="note">시연 시나리오 ②: 이탈 100m 초과 → 본인 경고 → 15초 무응답 → 보호자 기기(오른쪽)로 자동 알림</div>
+    </div>
+    <!-- 이탈 경고 오버레이 -->
+    <div class="alertbox" id="devalert">
+      <div class="alertcard">
+        <div class="icon">⚠️</div>
+        <h2>정규 등산로를 벗어났습니다</h2>
+        <p>기준 경로에서 <b id="devdist">120m</b> 이탈했습니다.<br>괜찮으신가요? 응답이 없으면 보호자에게<br>현재 위치가 자동 전송됩니다.</p>
+        <div class="count" id="devcount">15</div>
+        <button class="btn btn-primary" onclick="dismissDevAlert()">괜찮아요, 확인했어요</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 설정 -->
+  <div class="screen" id="s-settings">
+    <div class="appbar"><button class="back" onclick="go('s-home')">←</button><h1>설정</h1></div>
+    <div class="content">
+      <div class="card">
+        <h4 class="sec" style="margin-top:0;">🔑 공공데이터포털 연동</h4>
+        <input type="password" id="apikey" placeholder="공공데이터포털 일반 인증키 (Decoding)">
+        <button class="btn btn-ghost btn-sm" style="margin-top:8px;" onclick="saveKey()">키 적용 후 실데이터 연동</button>
+        <div class="toggleline"><span>산악기상정보 (산림청)</span><span class="pill warn" id="p-weather">내장 데이터</span></div>
+        <div class="toggleline" style="border:none;"><span>일출·일몰 (천문연구원)</span><span class="pill warn" id="p-sun">내장 데이터</span></div>
+        <div class="note">인증키가 없거나 브라우저 보안정책(CORS)으로 호출이 차단되면 내장 샘플 데이터로 자동 전환됩니다. 키 발급: data.go.kr → 「산악기상정보」·「출몰시각정보」 활용신청</div>
+      </div>
+      <div class="card">
+        <h4 class="sec" style="margin-top:0;">🧍 사용자 체력 수준</h4>
+        <select id="fitness" onchange="profile.fitness=this.value">
+          <option value="low">초보 (월 1회 미만 산행)</option>
+          <option value="mid" selected>중급 (월 1~3회)</option>
+          <option value="high">상급 (주 1회 이상)</option>
+        </select>
+      </div>
+      <div class="card">
+        <h4 class="sec" style="margin-top:0;">👨‍👩‍👧 보호자 등록</h4>
+        <div class="row2">
+          <input type="text" id="gname" value="김보호 (어머니)">
+          <input type="tel" id="gphonenum" value="010-1234-5678">
+        </div>
+        <div class="note">위치정보법·개인정보보호법 준수: 보호자 알림은 산행 시작 시 본인 동의 후에만 작동 (기획서 §10)</div>
+      </div>
+    </div>
+    <div class="nav">
+      <button onclick="go('s-home',this)"><span class="ico">🏠</span>홈</button>
+      <button class="on"><span class="ico">⚙️</span>설정</button>
+    </div>
+  </div>
+</div>
+
+<!-- ──────────── 보호자 휴대폰 ──────────── -->
+<div class="phone gphone" id="phoneB">
+  <div class="label">📱 보호자 (시연용 2번 기기)</div>
+  <div class="gclock">
+    <div class="t" id="gtime">--:--</div>
+    <div class="d" id="gdate"></div>
+  </div>
+  <div class="gwait" id="gwaitmsg">잠금 화면<br>SafeHike 알림 대기 중…</div>
+  <div class="noti" id="noti1">
+    <div class="nh"><span class="appicon">⛰️</span><b>SafeHike</b> · 지금</div>
+    <div class="nb" id="notibody"></div>
+    <div id="gmap"></div>
+    <div class="row2" style="margin-top:10px;">
+      <button class="btn btn-ghost btn-sm" onclick="alert('(시연) 등산객에게 전화 연결')">📞 전화하기</button>
+      <button class="btn btn-danger btn-sm" onclick="alert('(시연) 마지막 위치·시각과 함께 119 신고 화면으로 이동')">🚨 119 신고</button>
+    </div>
+  </div>
+</div>
+
+<script>
+/* ═══════════ 데이터: 공공데이터 구조 기반 내장 샘플 ═══════════
+   - track: 한국등산·트레킹지원센터 GPX 형식(위경도 순차 좌표) 기반
+   - hotspots: 소방청 산악사고 구조현황(좌표·원인·건수) 구조 기반        */
+const COURSES = [
+ {
+  id:'bukhansan', name:'북한산 백운대 코스', mountain:'북한산', obsKeyword:'북한산',
+  region:'서울 강북·고양', distKm:3.4, durMin:200, elev:836, diff:'hard', diffLabel:'상급',
+  surface:'암릉·계단 구간 다수 (노면정보: 바위 41%)',
+  track:[[37.6633,126.9905],[37.6629,126.9897],[37.6625,126.9888],[37.6621,126.9879],
+         [37.6617,126.9870],[37.6613,126.9862],[37.6611,126.9856],[37.6608,126.9849],
+         [37.6606,126.9844],[37.6604,126.9840],[37.6601,126.9832],[37.6599,126.9825],
+         [37.6597,126.9818],[37.6593,126.9810],[37.6589,126.9803],[37.6585,126.9796],
+         [37.6580,126.9789],[37.6582,126.9784],[37.6585,126.9780],[37.6589,126.9776]],
+  pois:[{i:6,n:'하루재 갈림길'},{i:12,n:'백운산장'},{i:16,n:'백운봉암문'},{i:19,n:'백운대 정상'}],
+  hotspots:[
+    {lat:37.6583,lng:126.9785,r:90,cause:'실족·추락',cnt:12,when:'주로 14~17시'},
+    {lat:37.6611,lng:126.9856,r:70,cause:'조난(길잃음)',cnt:7,when:'일몰 전후'},
+    {lat:37.6595,lng:126.9807,r:60,cause:'실족',cnt:5,when:'겨울·우천 시'}]
+ },
+ {
+  id:'gwanak', name:'관악산 연주대 코스', mountain:'관악산', obsKeyword:'관악산',
+  region:'서울 관악·과천', distKm:4.7, durMin:230, elev:632, diff:'mid', diffLabel:'중급',
+  surface:'흙길·암릉 혼합',
+  track:[[37.4661,126.9460],[37.4632,126.9482],[37.4604,126.9505],[37.4576,126.9527],
+         [37.4549,126.9550],[37.4521,126.9572],[37.4494,126.9592],[37.4470,126.9608],
+         [37.4452,126.9620],[37.4438,126.9630],[37.4429,126.9637]],
+  pois:[{i:4,n:'무너미고개 갈림길'},{i:10,n:'연주대 정상'}],
+  hotspots:[{lat:37.4435,lng:126.9633,r:80,cause:'실족·추락',cnt:9,when:'주말 오후'},
+            {lat:37.4549,lng:126.9550,r:60,cause:'조난(길잃음)',cnt:4,when:'야간'}]
+ },
+ {
+  id:'cheonggye', name:'청계산 매봉 코스', mountain:'청계산', obsKeyword:'청계산',
+  region:'서울 서초·경기 과천', distKm:3.1, durMin:140, elev:583, diff:'easy', diffLabel:'초급',
+  surface:'흙길·데크 계단 위주',
+  track:[[37.4476,127.0566],[37.4460,127.0545],[37.4444,127.0524],[37.4428,127.0503],
+         [37.4412,127.0482],[37.4396,127.0461],[37.4380,127.0444],[37.4364,127.0430],
+         [37.4350,127.0420]],
+  pois:[{i:4,n:'원터골 쉼터'},{i:8,n:'매봉 정상'}],
+  hotspots:[{lat:37.4412,lng:127.0482,r:50,cause:'신체질환',cnt:3,when:'여름 한낮'}]
+ }
+];
+
+/* 내장 폴백 데이터 (API 실패 시) */
+const FALLBACK = {
+  weather:{temp:21.4, wind:7.8, rainProb:30, rain:0, hum:68, src:'fallback'},
+  sun:{sunrise:'05:11', sunset:'19:55', src:'fallback'}
+};
+
+const state={course:null, departOffsetH:0, risk:null, weather:null, sun:null,
+             hike:null, key:'', briefTimer:null};
+const profile={fitness:'mid'};
+
+/* ═══════════ 화면 전환 ═══════════ */
+function go(id){
+  document.querySelectorAll('#phoneA .screen').forEach(s=>s.classList.remove('active'));
+  document.getElementById(id).classList.add('active');
+}
+
+/* ═══════════ 홈 ═══════════ */
+function renderHome(){
+  const list=document.getElementById('courselist');
+  list.innerHTML=COURSES.map(c=>`
+    <div class="card course" onclick="selectCourse('${c.id}')">
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <h3>${c.name}</h3>
+        <span class="badge b-${c.diff}">${c.diffLabel}</span>
+      </div>
+      <div class="meta">
+        <span>📍 ${c.region}</span><span>↔️ ${c.distKm}km</span>
+        <span>⏱️ 왕복 약 ${Math.round(c.durMin/60*10)/10}h</span><span>⛰️ ${c.elev}m</span>
+      </div>
+      <div class="meta" style="margin-top:5px;">🪨 ${c.surface} · 사고이력 ${c.hotspots.reduce((a,h)=>a+h.cnt,0)}건(최근 2년)</div>
+    </div>`).join('');
+  const now=new Date();
+  document.getElementById('todaychip').textContent=
+    `${now.getMonth()+1}/${now.getDate()} ${['일','월','화','수','목','금','토'][now.getDay()]}`;
+}
+
+/* ═══════════ 공공 API 연동 ═══════════ */
+function setSrcChips(){
+  const w=state.weather, s=state.sun;
+  const wc=document.getElementById('src-weather'), sc=document.getElementById('src-sun');
+  wc.textContent='산악기상 '+(w.src==='live'?'● 실시간':'● 내장');
+  wc.className='chip '+(w.src==='live'?'live':'fallback');
+  sc.textContent='일출일몰 '+(s.src==='live'?'● 실시간':'● 내장');
+  sc.className='chip '+(s.src==='live'?'live':'fallback');
+  document.getElementById('p-weather').textContent=w.src==='live'?'실시간 연동':'내장 데이터';
+  document.getElementById('p-weather').className='pill '+(w.src==='live'?'ok':'warn');
+  document.getElementById('p-sun').textContent=s.src==='live'?'실시간 연동':'내장 데이터';
+  document.getElementById('p-sun').className='pill '+(s.src==='live'?'ok':'warn');
+}
+
+async function fetchSun(){
+  if(!state.key) return {...FALLBACK.sun};
+  try{
+    const d=new Date();
+    const ymd=d.getFullYear()+String(d.getMonth()+1).padStart(2,'0')+String(d.getDate()).padStart(2,'0');
+    const url=`https://apis.data.go.kr/B090041/openapi/service/RiseSetInfoService/getAreaRiseSetInfo?location=${encodeURIComponent('서울')}&locdate=${ymd}&serviceKey=${encodeURIComponent(state.key)}`;
+    const r=await fetch(url); const xml=await r.text();
+    const get=t=>{const m=xml.match(new RegExp('<'+t+'>\\s*(\\d{4})\\s*</'+t+'>'));return m?m[1].slice(0,2)+':'+m[1].slice(2):null;};
+    const sr=get('sunrise'), ss=get('sunset');
+    if(sr&&ss) return {sunrise:sr,sunset:ss,src:'live'};
+  }catch(e){console.warn('sun api fail',e);}
+  return {...FALLBACK.sun};
+}
+
+async function fetchWeather(keyword){
+  if(!state.key) return {...FALLBACK.weather};
+  try{
+    const url=`https://apis.data.go.kr/1400377/mtweather/mountListSearch?pageNo=1&numOfRows=300&_type=json&serviceKey=${encodeURIComponent(state.key)}`;
+    const r=await fetch(url); const j=await r.json();
+    let items=j?.response?.body?.items?.item||[];
+    if(!Array.isArray(items)) items=[items];
+    const it=items.find(x=>String(x.obsname||'').includes(keyword))||items[0];
+    if(it){
+      const num=v=>{const n=parseFloat(v);return isNaN(n)?null:n;};
+      const temp=num(it.tm2m)??num(it.tm10m)??FALLBACK.weather.temp;
+      const wind=num(it.ws2m)??num(it.ws10m)??FALLBACK.weather.wind;
+      const hum=num(it.hm2m)??FALLBACK.weather.hum;
+      const rain=num(it.rn)??0;
+      return {temp,wind,hum,rain,rainProb:rain>0?80:20,src:'live'};
+    }
+  }catch(e){console.warn('weather api fail',e);}
+  return {...FALLBACK.weather};
+}
+
+function saveKey(){
+  state.key=document.getElementById('apikey').value.trim();
+  alert(state.key?'인증키가 적용되었습니다. 코스를 선택하면 실데이터로 분석합니다.':'키가 비어 있어 내장 데이터로 동작합니다.');
+}
+
+/* ═══════════ 위험도 예측 모델 (XGBoost 추론 결과를 모사한 규칙 모델) ═══════════ */
+function computeRisk(c){
+  const w=state.weather, s=state.sun;
+  // 출발·하산 시각
+  let dep=new Date();
+  if(state.departOffsetH===-99){dep.setDate(dep.getDate()+1);dep.setHours(6,0,0,0);}
+  else dep.setHours(dep.getHours()+state.departOffsetH);
+  const finish=new Date(dep.getTime()+c.durMin*60000);
+  const [sh,sm]=s.sunset.split(':').map(Number);
+  const sunset=new Date(dep); sunset.setHours(sh,sm,0,0);
+  if(state.departOffsetH===-99){sunset.setDate(sunset.getDate());}
+  const marginMin=Math.round((sunset-finish)/60000);
+
+  // 요인별 0~100
+  let fWeather=0;
+  if(w.rain>0) fWeather+=45; else if(w.rainProb>=60) fWeather+=25; else if(w.rainProb>=30) fWeather+=10;
+  if(w.wind>=14) fWeather+=40; else if(w.wind>=9) fWeather+=25; else if(w.wind>=6) fWeather+=10;
+  if(w.temp<=0||w.temp>=31) fWeather+=25; else if(w.temp>=28) fWeather+=12;
+  fWeather=Math.min(100,fWeather);
+
+  let fSun;
+  if(marginMin<0) fSun=100;
+  else if(marginMin<60) fSun=85;
+  else if(marginMin<120) fSun=60;
+  else if(marginMin<180) fSun=35;
+  else fSun=12;
+
+  const cnt=c.hotspots.reduce((a,h)=>a+h.cnt,0);
+  const fAcc=Math.min(100,cnt*4.5);
+
+  const fDiff={easy:22,mid:50,hard:82}[c.diff];
+  const fFit={low:75,mid:42,high:15}[profile.fitness];
+
+  const score=Math.round(fWeather*.25+fSun*.25+fAcc*.22+fDiff*.16+fFit*.12);
+  const grade=score<40?'안전':score<70?'주의':'위험';
+  const color=score<40?'#2e7d32':score<70?'#f9a825':'#d32f2f';
+  return {score,grade,color,marginMin,dep,finish,
+    factors:[
+      ['산악 기상',fWeather,`기온 ${w.temp}℃ · 풍속 ${w.wind}m/s · 강수확률 ${w.rainProb}%`],
+      ['일몰 여유',fSun, marginMin<0?`예상 하산이 일몰 ${-marginMin}분 후 ⚠️`:`일몰까지 여유 ${marginMin}분`],
+      ['사고 이력',fAcc,`이 코스 최근 2년 ${cnt}건 (소방청 데이터)`],
+      ['코스 난이도',fDiff,`${c.diffLabel} · ${c.distKm}km · ${c.surface}`],
+      ['개인 체력',fFit,{low:'초보',mid:'중급',high:'상급'}[profile.fitness]+' 등산객 기준']
+    ]};
+}
+
+/* ═══════════ AI 브리핑 생성 (LLM 출력 모사) ═══════════ */
+function buildBrief(c,r){
+  const w=state.weather,s=state.sun;
+  const hot=c.hotspots[0];
+  const t=[];
+  t.push(`<b>${c.name}</b>, 현재 위험도 <b>${r.score}점(${r.grade})</b>입니다. `);
+  if(r.marginMin<0) t.push(`지금 출발하면 예상 하산 시각이 일몰(${s.sunset}) <b>이후</b>가 됩니다. 야간 산행 장비가 없다면 출발을 미루세요. `);
+  else if(r.marginMin<90) t.push(`일몰(${s.sunset})까지 여유가 ${r.marginMin}분뿐입니다. <b>헤드랜턴</b>을 꼭 챙기고 하산을 서두르세요. `);
+  else t.push(`일몰(${s.sunset})까지 ${Math.floor(r.marginMin/60)}시간 이상 여유가 있어 시간 계획은 양호합니다. `);
+  t.push(`정상부 기온 ${w.temp}℃, 풍속 ${w.wind}m/s${w.wind>=9?' — <b>강풍으로 능선 체감추위·균형 주의</b>':''}. `);
+  if(w.rainProb>=30) t.push(`강수확률 ${w.rainProb}%로 바위 구간이 미끄러울 수 있습니다. `);
+  t.push(`이 코스에서는 <b>${hot.cause}</b> 사고가 ${hot.when}에 잦았습니다(최근 2년 ${hot.cnt}건). `);
+  if(c.diff==='hard') t.push(`암릉 구간에서는 스틱을 접고 <b>삼점지지</b>로 이동하세요. `);
+  if(r.score>=70) t.push(`<b>추천:</b> 출발을 ${r.marginMin<0?'내일 오전으로':'1~3시간 앞당기거나'} 난이도가 낮은 우회 코스를 고려하세요.`);
+  else t.push(`보호자 알림을 켜고 안전한 산행 되세요!`);
+  return t.join('');
+}
+function typeBrief(html){
+  clearInterval(state.briefTimer);
+  const el=document.getElementById('brief');
+  el.classList.add('typing'); el.innerHTML='';
+  // 타이핑 연출: 텍스트 노드만 점진 노출
+  const tmp=document.createElement('div'); tmp.innerHTML=html;
+  const full=tmp.innerHTML; let i=0;
+  state.briefTimer=setInterval(()=>{
+    i+=7;
+    el.innerHTML=full.slice(0,i);
+    if(i>=full.length){el.innerHTML=full;el.classList.remove('typing');clearInterval(state.briefTimer);}
+  },20);
+}
+
+/* ═══════════ 분석 화면 ═══════════ */
+async function selectCourse(id){
+  state.course=COURSES.find(c=>c.id===id);
+  state.departOffsetH=0;
+  go('s-analysis');
+  document.getElementById('a-title').textContent=state.course.mountain+' 위험도 분석';
+  document.getElementById('brief').textContent='공공데이터를 불러와 AI가 분석 중입니다…';
+  const [sun,weather]=await Promise.all([fetchSun(),fetchWeather(state.course.obsKeyword)]);
+  state.sun=sun; state.weather=weather;
+  setSrcChips();
+  renderRisk();
+}
+function setDepart(h){state.departOffsetH=h;renderRisk();}
+function renderRisk(){
+  const c=state.course;
+  const r=state.risk=computeRisk(c);
+  const arc=document.getElementById('garc');
+  arc.style.stroke=r.color;
+  arc.style.strokeDashoffset=251-(251*r.score/100);
+  const gs=document.getElementById('gscore');
+  gs.textContent=r.score; gs.style.color=r.color;
+  const gg=document.getElementById('ggrade');
+  gg.textContent={안전:'🟢 안전',주의:'🟡 주의',위험:'🔴 위험'}[r.grade]; gg.style.color=r.color;
+  const f=t=>String(t.getHours()).padStart(2,'0')+':'+String(t.getMinutes()).padStart(2,'0');
+  document.getElementById('gmeta').textContent=
+    `출발 ${f(r.dep)} → 예상 하산 ${f(r.finish)} · 일몰 ${state.sun.sunset}`;
+  document.getElementById('factors').innerHTML=r.factors.map(([n,v,d])=>`
+    <div class="factor">
+      <div class="frow"><span><b>${n}</b> <span style="color:var(--sub)">${d}</span></span><b>${v}</b></div>
+      <div class="bar"><div class="fill" style="width:${v}%;background:${v<40?'#66bb6a':v<70?'#fbc02d':'#e53935'}"></div></div>
+    </div>`).join('');
+  typeBrief(buildBrief(c,r));
+}
+
+/* ═══════════ 산행 모드 ═══════════ */
+let map,gmapObj,userMarker,routeLine,devLine;
+function distM(a,b){ // 간이 하버사인
+  const R=6371000,toR=Math.PI/180;
+  const dLat=(b[0]-a[0])*toR, dLng=(b[1]-a[1])*toR;
+  const x=Math.sin(dLat/2)**2+Math.cos(a[0]*toR)*Math.cos(b[0]*toR)*Math.sin(dLng/2)**2;
+  return 2*R*Math.asin(Math.sqrt(x));
+}
+function nearestDist(p,track){
+  let m=Infinity; track.forEach(q=>{const d=distM(p,q);if(d<m)m=d;}); return m;
+}
+function startHike(){
+  const c=state.course;
+  go('s-hike');
+  document.getElementById('h-title').textContent=c.mountain+' 안심 동행 중';
+  setTimeout(()=>{
+    if(!map){
+      map=L.map('map',{zoomControl:false});
+      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
+        {attribution:'© OpenStreetMap'}).addTo(map);
+    }
+    if(routeLine) routeLine.remove();
+    if(devLine){devLine.remove();devLine=null;}
+    if(userMarker) userMarker.remove();
+    map.eachLayer(l=>{if(l instanceof L.Circle||l instanceof L.Marker)l.remove();});
+    routeLine=L.polyline(c.track,{color:'#2e7d32',weight:5,opacity:.85}).addTo(map);
+    c.hotspots.forEach(h=>{
+      L.circle([h.lat,h.lng],{radius:h.r,color:'#d32f2f',fillColor:'#d32f2f',fillOpacity:.18,weight:1})
+       .addTo(map).bindPopup(`<b>사고 다발 구간</b><br>${h.cause} ${h.cnt}건<br>${h.when} (소방청 데이터)`);
+    });
+    c.pois.forEach(p=>{
+      L.marker(c.track[p.i]).addTo(map).bindPopup('📍 '+p.n);
+    });
+    userMarker=L.circleMarker(c.track[0],{radius:9,color:'#fff',weight:3,fillColor:'#1565c0',fillOpacity:1}).addTo(map);
+    map.fitBounds(routeLine.getBounds(),{padding:[28,28]});
+    runSimulation();
+  },150);
+}
+function runSimulation(){
+  stopHike();
+  const c=state.course;
+  const f=t=>String(t.getHours()).padStart(2,'0')+':'+String(t.getMinutes()).padStart(2,'0');
+  document.getElementById('st-eta').textContent=f(state.risk.finish);
+  state.hike={prog:0, deviating:false, devTarget:null, pos:[...c.track[0]], alerted:false};
+  document.getElementById('devbtn').style.display='block';
+  document.getElementById('retbtn').style.display='none';
+  document.getElementById('h-msg').textContent='기준 경로(공공데이터 GPX)와 실시간 GPS를 비교 중입니다.';
+  state.hike.timer=setInterval(tick,120);
+}
+function stopHike(){if(state.hike?.timer)clearInterval(state.hike.timer);if(state.hike?.cd)clearInterval(state.hike.cd);}
+function posAt(track,t){ // t:0~1 경로 보간
+  const seg=(track.length-1)*t, i=Math.min(Math.floor(seg),track.length-2), r=seg-i;
+  return [track[i][0]+(track[i+1][0]-track[i][0])*r, track[i][1]+(track[i+1][1]-track[i][1])*r];
+}
+function tick(){
+  const h=state.hike,c=state.course;
+  if(!h.deviating){
+    h.prog=Math.min(1,h.prog+0.0022);
+    h.pos=posAt(c.track,h.prog);
+  }else{
+    // 이탈 목표 지점으로 서서히 이동
+    h.pos=[h.pos[0]+(h.devTarget[0]-h.pos[0])*0.04, h.pos[1]+(h.devTarget[1]-h.pos[1])*0.04];
+  }
+  userMarker.setLatLng(h.pos);
+  const dev=Math.round(nearestDist(h.pos,c.track));
+  document.getElementById('st-prog').textContent=Math.round(h.prog*100)+'%';
+  const devEl=document.getElementById('st-dev');
+  devEl.textContent=dev+' m';
+  devEl.style.color=dev>100?'#d32f2f':dev>50?'#b26a00':'';
+  if(h.deviating&&dev>100&&!h.alerted){h.alerted=true;showDevAlert(dev);}
+  if(h.prog>=1&&!h.deviating){
+    stopHike();
+    document.getElementById('h-msg').innerHTML='🎉 <b>정상 도착!</b> 하산 시에도 동행 모드가 계속 작동합니다.';
+  }
+}
+function simulateDeviation(){
+  const h=state.hike;
+  if(!h||h.deviating)return;
+  h.deviating=true; h.alerted=false;
+  // 현재 위치에서 동쪽으로 약 250m 벗어난 지점
+  h.devTarget=[h.pos[0]+0.0006, h.pos[1]+0.0028];
+  if(devLine)devLine.remove();
+  devLine=L.polyline([h.pos],{color:'#d32f2f',weight:3,dashArray:'6 6'}).addTo(map);
+  const drawer=setInterval(()=>{
+    if(!state.hike?.deviating){clearInterval(drawer);return;}
+    devLine.addLatLng(state.hike.pos);
+  },300);
+  document.getElementById('devbtn').style.display='none';
+  document.getElementById('retbtn').style.display='block';
+  document.getElementById('h-msg').innerHTML='⚠️ GPS가 기준 경로를 벗어나고 있습니다…';
+}
+function showDevAlert(dev){
+  document.getElementById('devdist').textContent=dev+'m';
+  const box=document.getElementById('devalert');
+  box.classList.add('show');
+  let n=15;
+  const cdEl=document.getElementById('devcount');
+  cdEl.textContent=n;
+  state.hike.cd=setInterval(()=>{
+    n--; cdEl.textContent=n;
+    if(n<=0){clearInterval(state.hike.cd);box.classList.remove('show');sendGuardianAlert();}
+  },1000);
+}
+function dismissDevAlert(){
+  clearInterval(state.hike.cd);
+  document.getElementById('devalert').classList.remove('show');
+  document.getElementById('h-msg').innerHTML='본인 확인 완료. 경고를 해제했습니다. <b>정규 경로로 복귀하세요.</b>';
+}
+function returnToRoute(){
+  const h=state.hike;
+  if(!h)return;
+  h.deviating=false; h.alerted=false;
+  clearInterval(h.cd);
+  document.getElementById('devalert').classList.remove('show');
+  h.pos=posAt(state.course.track,h.prog);
+  document.getElementById('devbtn').style.display='block';
+  document.getElementById('retbtn').style.display='none';
+  document.getElementById('h-msg').textContent='정규 경로로 복귀했습니다. 안심 동행을 계속합니다.';
+}
+
+/* ═══════════ 보호자 알림 ═══════════ */
+function sendGuardianAlert(){
+  const h=state.hike,c=state.course;
+  const gname=document.getElementById('gname').value||'보호자';
+  const now=new Date();
+  const f=String(now.getHours()).padStart(2,'0')+':'+String(now.getMinutes()).padStart(2,'0');
+  document.getElementById('h-msg').innerHTML=
+    `🚨 응답이 없어 <b>${gname}</b>님에게 마지막 위치(${h.pos[0].toFixed(5)}, ${h.pos[1].toFixed(5)})를 전송했습니다.`;
+  document.getElementById('gwaitmsg').style.display='none';
+  document.getElementById('notibody').innerHTML=
+    `<b>⚠️ 안전 확인 알림</b><br>등산객 <b>홍길동</b>님이 ${c.name}에서 정규 등산로를 <b>${Math.round(nearestDist(h.pos,c.track))}m 이탈</b> 후 ${f} 기준 응답이 없습니다.<br>마지막 확인 위치를 표시합니다.`;
+  const noti=document.getElementById('noti1');
+  noti.classList.add('show');
+  setTimeout(()=>{
+    if(!gmapObj){
+      gmapObj=L.map('gmap',{zoomControl:false,dragging:true});
+      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png').addTo(gmapObj);
+    }
+    gmapObj.eachLayer(l=>{if(l instanceof L.Marker||l instanceof L.Polyline)l.remove();});
+    L.polyline(c.track,{color:'#2e7d32',weight:4}).addTo(gmapObj);
+    L.marker(h.pos).addTo(gmapObj).bindPopup('마지막 확인 위치').openPopup();
+    gmapObj.setView(h.pos,14);
+    gmapObj.invalidateSize();
+  },200);
+}
+
+/* ═══════════ 보호자 시계 ═══════════ */
+function tickClock(){
+  const n=new Date();
+  document.getElementById('gtime').textContent=
+    String(n.getHours()).padStart(2,'0')+':'+String(n.getMinutes()).padStart(2,'0');
+  document.getElementById('gdate').textContent=
+    `${n.getMonth()+1}월 ${n.getDate()}일 ${['일','월','화','수','목','금','토'][n.getDay()]}요일`;
+}
+setInterval(tickClock,1000);tickClock();
+renderHome();
+</script>
+</body>
+</html>
